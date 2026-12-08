@@ -88,7 +88,7 @@ DEFAULT_CONFIG = {
     },
     "intensity_multipliers": {"low": 0.6, "mid": 1.0, "high": 1.3},
     # extension (H3 Motion Context): frames of the source tail pinned into the new clip
-    "extend": {"context_length": "22", "audio_context_length": 24, "tail_seconds": 3.0},
+    "extend": {"context_length": "22", "audio_context_length": 18, "tail_seconds": 3.0},
     # Colab: unload the 9B rewriter right after it answers, so it never sits in RAM next to the H3 models
     "free_after_rewrite": False,
     # 🤖 短片 Agent: the planner that turns refs + one instruction into a segment contract.
