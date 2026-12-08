@@ -44,9 +44,9 @@ cells = [
 
 **交給桌面版 AI 生成**：跑 ①②③-b④，把 ③-b 的網址交給裝了 `h3-colab-digital-human` skill 的 AI（skill 在 repo 的 `skills/`）。
 
-模型：`Minimax-h3_Singularity_x_10Eros-Max_PRISM`（int8，加速已融合，6 步）＋官方 Qwen3-VL 文字編碼器與 VAE。授權依照各來源模型。
+模型：`Minimax-h3_Singularity_x_10Eros-Max_PRISM`（int8，加速已融合，6 步）＋Qwen3-VL Heretic NVFP4 文字編碼器與官方 VAE。授權依照各來源模型。
 
-最新版：<https://github.com/dseditor/minimax-h3-colab>"""),
+最新版：<https://github.com/cbt36594/minimax-h3-colab>"""),
     code("#@title ① 檢查環境＋安裝 ComfyUI（GPU 或驅動不符就停下，不會安裝）\nFIX_SRC = " + repr(fix_src) + """
 import torch, shutil, subprocess, sys, os
 from pathlib import Path
@@ -169,7 +169,7 @@ if USE_DRIVE_CACHE:
     CACHE = Path('/content/drive/MyDrive/H3_models'); CACHE.mkdir(parents=True, exist_ok=True)
 files = [
     ('OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM', 'Minimax-h3_Singularity_x_10Eros-Max_PRISM_int8.safetensors', 'diffusion_models'),
-    ('Comfy-Org/MiniMax-H3', 'text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors', 'text_encoders'),
+    ('Momoking/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4', 'qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors', 'text_encoders'),
     ('Comfy-Org/MiniMax-H3', 'vae/minimax_h3_video_vae_int8_convrot.safetensors', 'vae'),
     ('Comfy-Org/MiniMax-H3', 'vae/minimax_h3_audio_vae_fp32.safetensors', 'vae'),
 ]
@@ -288,9 +288,9 @@ HEAD_BASIC = md("""# MiniMax H3｜ComfyUI 基礎版（Colab）
 
 **Hugging Face 權杖（建議）**：左側欄「🔑 密鑰」新增 `HF_TOKEN`（請用**唯讀**權杖），並開啟「筆記本存取權」。
 
-模型：`Minimax-h3_Singularity_x_10Eros-Max_PRISM`（int8，加速已融合，6 步）＋官方 Qwen3-VL 文字編碼器與 VAE。授權依照各來源模型。
+模型：`Minimax-h3_Singularity_x_10Eros-Max_PRISM`（int8，加速已融合，6 步）＋Qwen3-VL Heretic NVFP4 文字編碼器與官方 VAE。授權依照各來源模型。
 
-最新版：<https://github.com/dseditor/minimax-h3-colab>""")
+最新版：<https://github.com/cbt36594/minimax-h3-colab>""")
 
 C2_BASIC = without(cells[2],
     '＋把 H3 數字人工作流放進清單\nUI_WORKFLOW = ' + repr(ui_wf),
@@ -337,9 +337,9 @@ TOYBOX = [
 
 **Hugging Face 權杖（建議）**：左側欄「🔑 密鑰」新增 `HF_TOKEN`（請用**唯讀**權杖），並開啟「筆記本存取權」。
 
-模型：`Minimax-h3_Singularity_x_10Eros-Max_PRISM`（int8）＋官方 Qwen3-VL 文字編碼器與 VAE；LoRA、語意橋、潛空間放大器與改寫模型鏡像在 [dseditor/minimax-h3-studio-assets](https://huggingface.co/dseditor/minimax-h3-studio-assets)（各檔來源見該頁）。授權依照各來源模型。
+模型：`Minimax-h3_Singularity_x_10Eros-Max_PRISM`（int8）＋Qwen3-VL Heretic NVFP4 文字編碼器與官方 VAE；LoRA、語意橋、潛空間放大器與改寫模型鏡像在 [dseditor/minimax-h3-studio-assets](https://huggingface.co/dseditor/minimax-h3-studio-assets)（各檔來源見該頁）。授權依照各來源模型。
 
-最新版：<https://github.com/dseditor/minimax-h3-colab>"""),
+最新版：<https://github.com/cbt36594/minimax-h3-colab>"""),
     code("""#@title ① 檢查環境＋安裝 ComfyUI、節點與 H3 Toybox（GPU 或驅動不符就停下，不會安裝）
 import torch, shutil, subprocess, sys, os
 from pathlib import Path
@@ -386,7 +386,7 @@ for name, url in NODES.items():
 # 導演 Skill 只是文字檔：放在 custom_nodes 外面，不載入它的節點
 clone('https://github.com/T8mars/comfyui-minimax-h3-prompt-enhancer-T8', '/content/t8-enhancer')
 # H3 Toybox 本體
-clone('https://github.com/dseditor/minimax-h3-colab.git', '/content/minimax-h3-colab')
+clone('https://github.com/cbt36594/minimax-h3-colab.git', '/content/minimax-h3-colab')
 APP = Path('/content/minimax-h3-colab/toybox')
 print('ffmpeg:', shutil.which('ffmpeg') or '沒有（延伸影片會失敗）')
 out = subprocess.run([sys.executable, '-c', 'import torch;print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'],
@@ -413,7 +413,7 @@ if USE_DRIVE_CACHE:
 ASSETS = 'dseditor/minimax-h3-studio-assets'
 files = [  # (repo, 檔案, 放到 models/ 底下的哪裡)
     ('OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM', 'Minimax-h3_Singularity_x_10Eros-Max_PRISM_int8.safetensors', 'diffusion_models'),
-    ('Comfy-Org/MiniMax-H3', 'text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors', 'text_encoders'),
+    ('Momoking/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4', 'qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors', 'text_encoders'),
     ('Comfy-Org/MiniMax-H3', 'vae/minimax_h3_video_vae_int8_convrot.safetensors', 'vae'),
     ('Comfy-Org/MiniMax-H3', 'vae/minimax_h3_audio_vae_fp32.safetensors', 'vae'),
     # pika flex Ref2VA（2026-11-04 取代 dmad）：影片與 32×32 TTS 共用這一顆
