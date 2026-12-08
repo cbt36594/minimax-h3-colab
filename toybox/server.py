@@ -127,7 +127,28 @@ DEFAULT_CONFIG = {
 # long side of a generated picture, per size button
 IMAGE_SIZES = {"1K": 1024, "1.3K": 1344, "1.6K": 1664, "2K": 2048, "2.7K": 2720}  # P-H3 is best at 2K+
 
+# Selectable H3 main diffusion models (UNETLoader)
+UNET_MODELS = (
+    {
+        "id": "Minimax-h3_Singularity_x_10Eros-Max_PRISM_int8.safetensors",
+        "label": "Minimax-h3_Singularity_x_10Eros-Max_PRISM_int8",
+        "short": "PRISM",
+        "bypass_loras": (),
+    },
+    {
+        "id": "Sulphur3_10ErosMax_SingularityV2_TriPRISM_dmad_pdmd_realism_int8_convrot.safetensors",
+        "label": "Sulphur3_10ErosMax_SingularityV2_TriPRISM_dmad_pdmd_realism_int8_convrot",
+        "short": "TriPRISM",
+        # TriPRISM already bakes 8-step Turbo + DMAD + PDMD + RealismSlider into the UNET;
+        # bypass WF.json's permanent drama/turbo LoRAs (53 Pika, 400 MysticXXX, 404 Dasiwa Turbo).
+        "bypass_loras": ("53", "400", "404"),
+    },
+)
+UNET_BY_ID = {m["id"]: m for m in UNET_MODELS}
+UNET_IDS = set(UNET_BY_ID)
+
 # Node ids in WF.json that the server rewires
+N_UNET = "192"
 N_COND, N_SAMPLER, N_SCHED, N_SHIFT, N_BRIDGE = "265", "397", "261", "333", "402"
 N_VAE, N_AVAE, N_CLIP, N_LEN, N_SECONDS = "36", "37", "38", "250", "259"
 N_DECODE, N_ADECODE = "253", "254"
@@ -1170,8 +1191,38 @@ def bypass(wf, node_id, port="model"):
     del wf[node_id]
 
 
+def resolve_unet(name, fallback=None):
+    default = fallback if fallback in UNET_IDS else UNET_MODELS[0]["id"]
+    if not name:
+        return default
+    if name not in UNET_IDS:
+        raise ValueError(f"不支援的主模型：{name}")
+    return name
+
+
+def available_unets(cfg):
+    """Query ComfyUI's UNETLoader for installed diffusion models; returns a set or None if unreachable."""
+    try:
+        info = comfy(cfg, "/object_info/UNETLoader", timeout=5)
+        raw = info.get("UNETLoader", {}).get("input", {}).get("required", {}).get("unet_name")
+        if isinstance(raw, list) and raw and isinstance(raw[0], list):
+            return set(raw[0])
+    except Exception:
+        pass
+    return None
+
+
+def ensure_unet_installed(cfg, unet):
+    installed = available_unets(cfg)
+    if installed is not None and unet not in installed:
+        raise ValueError(f"主模型尚未安裝：{unet}（請回到 Colab 第 ② 格確認已勾選下載後再重跑）")
+
+
 def build_generate(cfg, final_text, chosen, task, req, size, src_job=None):
     wf = json.loads(TEMPLATE_PATH.read_text(encoding="utf-8"))
+    unet = resolve_unet(req.get("unet"), wf.get(N_UNET, {}).get("inputs", {}).get("unet_name"))
+    if N_UNET in wf:
+        wf[N_UNET]["inputs"]["unet_name"] = unet
     # preview-only nodes are not needed behind a web frontend
     for node_id in ("329", "401"):
         if node_id in wf:
@@ -1236,6 +1287,10 @@ def build_generate(cfg, final_text, chosen, task, req, size, src_job=None):
     wf["sv"] = {"class_type": "SaveVideo", "inputs": {"video": ["cv", 0], "filename_prefix": "H3Toybox/h3t",
                                                       "format": "mp4", "format.codec": "h264"}}
 
+    for node_id in UNET_BY_ID[unet].get("bypass_loras", ()):
+        if node_id in wf:
+            bypass(wf, node_id)
+
     intensity = req.get("intensity", "off")
     mult = cfg["intensity_multipliers"].get(intensity)
     for node_id in cfg["loras"]["action"]:
@@ -1272,13 +1327,16 @@ def generate(cfg, req):
         conform(LIBRARY / src["file"], Path(cfg["comfy_input_dir"]) / tail, *size, src.get("has_audio"),
                 tail=cfg["extend"]["tail_seconds"])
         src_job = {"tail_name": tail}
+    unet = resolve_unet(req.get("unet"), UNET_MODELS[0]["id"])
+    ensure_unet_installed(cfg, unet)
+    req = dict(req, unet=unet)
     wf, seed = build_generate(cfg, final_text, chosen, task, req, size, src_job)
     prompt_id = queue_prompt(cfg, wf)
     job = {"id": prompt_id, "created": time.time(), "status": "queued", "mode": mode, "task": task,
            "prompt": req["prompt"], "final_prompt": final_text, "seed": seed, "aspect": req["aspect"],
            "resolution": req["resolution"], "width": size[0], "height": size[1], "seconds": req["seconds"],
            "intensity": req.get("intensity", "off"), "skill": req.get("skill") or "", "tray": req.get("tray", []),
-           "first_id": req.get("first_id"), "last_id": req.get("last_id"),
+           "first_id": req.get("first_id"), "last_id": req.get("last_id"), "unet": unet,
            "fast": bool(req.get("fast", True)), "steps": wf[N_SCHED]["inputs"]["steps"],
            "transition_step": wf[N_SAMPLER]["inputs"]["transition_step"]}
     if src:
@@ -1334,11 +1392,12 @@ def ph3_mode(cfg):
     return cfg["image"].get("engine", "qwen") == "ph3"
 
 
-def ph3_graph(cfg, prompt, w, h, refs, seed):
+def ph3_graph(cfg, prompt, w, h, refs, seed, unet=None):
     """PrunaAI's p-h3-image_lora_* workflows: the LoRA bypass-loaded on the H3 model, SigmaShift 1/1, the 8-step
     grid, BasicGuider, euler. Same node ids as the Qwen graph for the encoder, sampler and saver."""
     p = cfg["image"]["ph3"]
-    g = {"iu": {"class_type": "UNETLoader", "inputs": {"unet_name": p["unet"], "weight_dtype": "default"}},
+    unet_name = resolve_unet(unet, p["unet"])
+    g = {"iu": {"class_type": "UNETLoader", "inputs": {"unet_name": unet_name, "weight_dtype": "default"}},
          "ilo": {"class_type": "LoraLoaderBypassModelOnly", "inputs": {"model": ["iu", 0], "lora_name": p["lora"],
                                                                        "strength_model": 1.0}},
          "ish": {"class_type": "MiniMaxH3SigmaShift", "inputs": {"model": ["ilo", 0], "shift_video": 1.0, "shift_audio": 1.0}},
@@ -1361,9 +1420,9 @@ def ph3_graph(cfg, prompt, w, h, refs, seed):
     return g
 
 
-def image_graph(cfg, prompt, w, h, refs, seed):
+def image_graph(cfg, prompt, w, h, refs, seed, unet=None):
     if ph3_mode(cfg):
-        return ph3_graph(cfg, prompt, w, h, refs, seed)
+        return ph3_graph(cfg, prompt, w, h, refs, seed, unet=unet)
     im = cfg["image"]
     g = {"iu": {"class_type": "UNETLoader", "inputs": {"unet_name": im["unet"], "weight_dtype": "default"}},
          "ic": {"class_type": "QwenImage21Cache", "inputs": {"model": ["iu", 0], "device": "auto", "dtype": "default"}},
@@ -1437,12 +1496,16 @@ def generate_image(cfg, req):
     w, h = image_dims(req.get("aspect", "auto"), req.get("image_size", "1.3K"), refs)
     seed = req.get("seed")
     seed = int(seed) if seed not in (None, "", -1) else random.randint(0, 2**48)
-    prompt_id = queue_prompt(cfg, image_graph(cfg, final_text, w, h, refs, seed))
+    unet = None
+    if ph3_mode(cfg):
+        unet = resolve_unet(req.get("unet"), cfg["image"]["ph3"]["unet"])
+        ensure_unet_installed(cfg, unet)
+    prompt_id = queue_prompt(cfg, image_graph(cfg, final_text, w, h, refs, seed, unet=unet))
     job = {"id": prompt_id, "created": time.time(), "status": "queued", "mode": "image",
            "task": "Edit" if refs else "T2I", "prompt": req["prompt"], "final_prompt": final_text, "seed": seed,
            "aspect": req.get("aspect", "auto"), "image_size": req.get("image_size", "1.3K"), "width": w, "height": h,
            "tray": req.get("tray", []), "refs": [r["comfy_name"] for r in refs],
-           "engine": cfg["image"].get("engine", "qwen"),
+           "engine": cfg["image"].get("engine", "qwen"), "unet": unet,
            "steps": 8 if ph3_mode(cfg) else int(cfg["image"]["steps"])}
     with lock:
         jobs = load_json(JOBS_PATH, [])
@@ -1844,7 +1907,7 @@ def agent_worker(cfg, run_id, start=0, revise=None):
                 tray.append({"id": prev_asset, "use_audio": True, "extend": True})
             req = {"mode": "ref", "prompt": segment_prompt(plan, k), "tray": tray, "seconds": seg["seconds"],
                    "aspect": run["aspect"], "resolution": run["resolution"], "intensity": run.get("intensity", "off"),
-                   "skill": run.get("skill", ""), "fast": True, "seed": None}
+                   "skill": run.get("skill", ""), "unet": run.get("unet"), "fast": True, "seed": None}
             segs = agent_runs_get(run_id)["segments"]
             segs[k] = {"status": "rewriting", "prompt": req["prompt"]}
             agent_update(run_id, segments=segs)
@@ -1878,12 +1941,14 @@ def agent_start(cfg, b):
     total = int(b.get("total", 30))
     if not 8 <= total <= int(cfg["agent"]["max_seconds"]):
         raise ValueError(f"短片長度要在 8 到 {cfg['agent']['max_seconds']} 秒之間")
+    unet = resolve_unet(b.get("unet"), UNET_MODELS[0]["id"])
+    ensure_unet_installed(cfg, unet)
     run_id = uuid.uuid4().hex[:10]
     folder = folder_action({"action": "create", "name": "🤖 " + b["instruction"][:12]})[-1]["id"]
     run = {"id": run_id, "created": time.time(), "status": "queued", "instruction": b["instruction"], "images": images,
            "total": total, "aspect": b.get("aspect", "9:16") if b.get("aspect") != "auto" else "9:16",
            "resolution": b.get("resolution", "720P"), "intensity": b.get("intensity", "off"), "skill": b.get("skill", ""),
-           "chain": bool(b.get("chain", True)), "folder": folder,
+           "unet": unet, "chain": bool(b.get("chain", True)), "folder": folder,
            "planner": b.get("planner") if b.get("planner") in ("openai", "gemini") else cfg["agent"]["provider"], "log": []}
     with AGENT_LOCK:
         runs = agent_runs()
@@ -1956,8 +2021,12 @@ class Handler(BaseHTTPRequestHandler):
                 loras = [{"id": k, "name": v["inputs"]["lora_name"], "strength": v["inputs"]["strength_model"]}
                          for k, v in wf.items() if v["class_type"] == "LoraLoaderModelOnly"]
                 stats = load_json(STATS_PATH, DEFAULT_STATS)
-                return self.send_json({"config": public_config(cfg), "skills": load_skills(cfg), "aspects": list(ASPECTS), "image_sizes": list(IMAGE_SIZES),
-                                       "lora_nodes": loras, "rewrite_seconds": stats["rewrite"]})
+                installed = available_unets(cfg)
+                unet_models = [dict(m, installed=(None if installed is None else m["id"] in installed)) for m in UNET_MODELS]
+                default_unet = resolve_unet(wf.get(N_UNET, {}).get("inputs", {}).get("unet_name"))
+                return self.send_json({"config": public_config(cfg), "skills": load_skills(cfg), "aspects": list(ASPECTS),
+                                       "image_sizes": list(IMAGE_SIZES), "lora_nodes": loras, "rewrite_seconds": stats["rewrite"],
+                                       "unet_models": unet_models, "default_unet": default_unet})
             if url.path == "/api/models":
                 info = comfy(cfg, "/object_info/CLIPLoader")
                 names = info["CLIPLoader"]["input"]["required"]["clip_name"][0]

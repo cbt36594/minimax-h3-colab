@@ -281,6 +281,7 @@ function setMode(mode) {
   for (const b of $("#modeTabs").children) b.classList.toggle("active", b.dataset.mode === mode);
   $("#modeTabs").hidden = group !== "video";
   for (const el of document.querySelectorAll(".opt[data-only]")) el.hidden = !el.dataset.only.split(" ").includes(group);
+  syncUnetVisibility();
   $("#refArea").hidden = !(mode === "ref" || PICTURE_TRAY.has(mode));
   $("#refHint").innerHTML = REF_HINT[PICTURE_TRAY.has(mode) ? mode : "ref"];
   $("#rewriteRow").hidden = isAgent || isProjects;
@@ -376,7 +377,8 @@ function requestBody() {
     image_size: state.imageSize,
     first_id: state.mode === "frames" ? state.first : null, last_id: state.mode === "frames" ? state.last : null,
     seconds: +$("#seconds").value, aspect: state.aspect, resolution: state.resolution, intensity: state.intensity,
-    skill: $("#skill").value, seed: $("#seed").value === "" ? null : +$("#seed").value, fast: $("#fastMode").checked,
+    skill: $("#skill").value, unet: $("#unet").value || undefined,
+    seed: $("#seed").value === "" ? null : +$("#seed").value, fast: $("#fastMode").checked,
   };
 }
 const signature = () => { const b = requestBody(); return JSON.stringify([b.mode, b.prompt, b.tray, b.first_id, b.last_id, b.mode === "image" ? 0 : b.seconds, b.skill]); };
@@ -522,9 +524,11 @@ function renderJobs() {
   // keep playing videos untouched: only re-render cards whose content changed
   const html = state.jobs.map(j => {
     const skill = j.skill ? (state.config?.skills.find(s => s.id === j.skill)?.title || j.skill) : "";
+    const unet = j.unet ? unetShort(j.unet) : "";
     return `<div class="job" data-id="${j.id}">${jobMedia(j)}<div class="jbody">
       <div class="jmeta"><span class="st ${j.status}">${STATUS[j.status]}</span>
         <span class="task">${TASK_NAME[j.task] || "參考"}${j.extend ? "＋延伸" : ""}</span>
+        ${unet ? `<span title="${esc(j.unet)}">${esc(unet)}</span>` : ""}
         <span>${j.width ? `${j.width}×${j.height}` : `${j.aspect} ${j.resolution}`}</span>
         ${j.mode === "image" ? `<span>${(j.refs || []).length} 張參考</span>` :
           `<span>${j.seconds}s</span><span>${INTENSITY[j.intensity] || j.intensity}</span>${skill ? `<span>${esc(skill)}</span>` : ""}`}
@@ -571,6 +575,10 @@ function reuseJob(job) {
   state.aspect = job.aspect; state.resolution = job.resolution; state.intensity = job.intensity;
   $("#seconds").value = job.seconds; $("#secondsVal").textContent = job.seconds;
   $("#skill").value = job.skill || "";
+  if (job.unet) {
+    const opt = [...$("#unet").options].find(o => o.value === job.unet && !o.disabled);
+    if (opt) { $("#unet").value = job.unet; syncUnetHint(); }
+  }
   $("#seed").value = job.seed;
   syncSegs();
   renderTray(); renderSlots(); renderLibrary();
@@ -611,6 +619,7 @@ async function startAgent() {
   await api("api/agent/start", {
     instruction: prompt, images, total: +$("#agentSeconds").value, aspect: state.aspect,
     resolution: state.resolution, intensity: state.intensity, planner: $("#agentPlanner").value,
+    unet: $("#unet").value || undefined,
   });
   toast("開始規劃短片 🤖");
   loadRuns();
@@ -630,6 +639,7 @@ function runCard(r) {
     <h3>${esc(plan.title || r.instruction.slice(0, 30))}</h3>
     ${plan.logline ? `<div class="logline">${esc(plan.logline)}</div>` : ""}
     <div class="rmeta"><span>${RUN_STATUS[r.status] || r.status}</span><span>${r.total} 秒</span><span>${r.aspect} ${r.resolution}</span>
+      ${r.unet ? `<span title="${esc(r.unet)}">${esc(unetShort(r.unet))}</span>` : ""}
       <span>${r.planner === "gemini" ? "💎 Gemini" : "🧠 本地 MoE"}</span>
       ${meta ? `<span>規劃 ${meta.seconds} 秒・${meta.rounds} 輪</span>` : ""}</div>
     ${r.error ? `<div class="error">${esc(r.error)}</div>` : ""}
@@ -657,8 +667,45 @@ async function loadRuns() {
 }
 
 // ------------------------------------------------------------ settings
+function unetShort(id) {
+  const m = state.config?.unet_models?.find(x => x.id === id);
+  return m ? m.short : String(id || "").replace(/\.safetensors$/i, "");
+}
+
+function syncUnetHint() {
+  const hint = $("#unetHint");
+  const unetEl = $("#unet");
+  if (!hint || !unetEl) return;
+  const m = state.config?.unet_models?.find(x => x.id === unetEl.value);
+  const bypass = m?.bypass_loras?.length && state.mode !== "image" && state.mode !== "projects";
+  hint.hidden = !bypass;
+  hint.textContent = bypass ? "（自動略過多餘加速／文戲 LoRA）" : "";
+}
+
+function syncUnetVisibility() {
+  const el = $("#unetOpt");
+  if (!el) return;
+  if (state.mode === "image" && state.config?.config?.image?.engine && state.config.config.image.engine !== "ph3") {
+    el.hidden = true;
+  } else if (state.mode !== "projects") {
+    el.hidden = false;
+  }
+  syncUnetHint();
+}
+
 async function loadConfig() {
   state.config = await api("api/config");
+  const unetEl = $("#unet");
+  const prevUnet = unetEl.value;
+  const unets = state.config.unet_models || [];
+  unetEl.innerHTML = unets.map(m => `<option value="${esc(m.id)}" ${m.installed === false ? "disabled" : ""}>${esc(m.label)}${m.installed === false ? "（未安裝）" : ""}</option>`).join("");
+  const pick = unets.find(m => m.id === prevUnet && m.installed !== false)
+    || unets.find(m => m.id === state.config.default_unet && m.installed !== false)
+    || unets.find(m => m.installed !== false)
+    || unets[0];
+  if (pick) unetEl.value = pick.id;
+  unetEl.title = unetEl.value;
+  syncUnetVisibility();
   $("#skill").innerHTML = `<option value="">不使用</option>` +
     state.config.skills.map(s => `<option value="${s.id}">${esc(s.title)}</option>`).join("");
   $("#aspectSeg").innerHTML = `<button data-v="auto" title="頭尾格跟著首格、延伸跟著原片；生圖跟著第一張參考圖">自動</button>` +
@@ -927,6 +974,7 @@ function bind() {
   for (const [id, key] of [["#aspectSeg", "aspect"], ["#resSeg", "resolution"], ["#intensitySeg", "intensity"], ["#imgSizeSeg", "imageSize"]])
     $(id).addEventListener("click", e => { if (e.target.dataset.v) { state[key] = e.target.dataset.v; syncSegs(); } });
   $("#seconds").addEventListener("input", e => { $("#secondsVal").textContent = e.target.value; markStale(); });
+  $("#unet").addEventListener("change", e => { e.target.title = e.target.value; syncUnetHint(); });
   $("#skill").addEventListener("change", markStale);
   $("#btnRewrite").addEventListener("click", () => doRewrite().catch(e => toast(e.message, true)));
   $("#btnGenerate").addEventListener("click", doGenerate);

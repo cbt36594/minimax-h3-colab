@@ -148,9 +148,9 @@ mark.m-image { background: #22b57340; } mark.m-video { background: #ff8a3d40; } 
 
 /* options */
 .options { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 14px; }
-.opt { display: flex; flex-direction: column; gap: 6px; }
+.opt { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .opt > label { font-size: 13px; font-weight: 800; }
-.opt select, .opt input[type=number] { background: #fff; border: 2.5px solid var(--ink); border-radius: 12px; padding: 6px 10px; font-weight: 700; }
+.opt select, .opt input[type=number] { width: 100%; max-width: 100%; background: #fff; border: 2.5px solid var(--ink); border-radius: 12px; padding: 6px 10px; font-weight: 700; }
 .opt input[type=range] { accent-color: var(--pink); }
 .seg { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
 .seg button { padding: 4px 6px; text-align: center; white-space: nowrap; font-size: 13px; font-weight: 800; border: 2px solid var(--ink); border-radius: 999px; background: #fff; }

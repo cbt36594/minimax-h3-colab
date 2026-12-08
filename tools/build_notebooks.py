@@ -319,7 +319,7 @@ TOYBOX = [
 | 步驟 | 做什麼 |
 |---|---|
 | ① 檢查＋安裝 | GPU／驅動不符就停下；通過才裝 ComfyUI、3 個節點組、H3 Toybox |
-| ② 下載模型 | 約 50 GB（含 7 GB 的提示詞改寫模型，可以不勾）；勾「加裝生圖」再多約 10 GB |
+| ② 下載模型 | 約 50 GB（含 7 GB 的提示詞改寫模型，可以不勾）；勾「加裝 TriPRISM 主模型」多約 20 GB；勾「加裝生圖」再多約 10 GB |
 | ③ 啟動＋開網頁 | 背景啟動 ComfyUI 與 H3 Toybox，用 Colab 內建代理開網頁；作品預設存到雲端硬碟「H3Toybox」資料夾 |
 | ③-b | 瀏覽器的 Google 帳號和 Colab 不同時，改用 cloudflare 網址 |
 
@@ -337,7 +337,7 @@ TOYBOX = [
 
 **Hugging Face 權杖（建議）**：左側欄「🔑 密鑰」新增 `HF_TOKEN`（請用**唯讀**權杖），並開啟「筆記本存取權」。
 
-模型：`Minimax-h3_Singularity_x_10Eros-Max_PRISM`（int8）＋Qwen3-VL Heretic NVFP4 文字編碼器與官方 VAE；LoRA、語意橋、潛空間放大器與改寫模型鏡像在 [dseditor/minimax-h3-studio-assets](https://huggingface.co/dseditor/minimax-h3-studio-assets)（各檔來源見該頁）。授權依照各來源模型。
+模型：`Minimax-h3_Singularity_x_10Eros-Max_PRISM`（int8）與可選第二顆主模型 `Sulphur3_10ErosMax_SingularityV2_TriPRISM`（int8 ConvRot）＋Qwen3-VL Heretic NVFP4 文字編碼器與官方 VAE；LoRA、語意橋、潛空間放大器與改寫模型鏡像在 [dseditor/minimax-h3-studio-assets](https://huggingface.co/dseditor/minimax-h3-studio-assets)（各檔來源見該頁）。授權依照各來源模型。
 
 最新版：<https://github.com/cbt36594/minimax-h3-colab>"""),
     code("""#@title ① 檢查環境＋安裝 ComfyUI、節點與 H3 Toybox（GPU 或驅動不符就停下，不會安裝）
@@ -355,6 +355,8 @@ if int(drv.split('.')[0]) < 580:
     raise RuntimeError(f'驅動 {drv} 不支援 CUDA 13（需要 580 以上），沒有安裝任何東西。請換一台執行階段（L4）再試。')
 if shutil.disk_usage('/content').free < 72 * 2**30:
     raise RuntimeError('磁碟剩不到 72 GiB，放不下約 60 GB 的模型。請換一台執行階段。')
+if shutil.disk_usage('/content').free < 92 * 2**30:
+    print('⚠️ 磁碟剩餘不足 92 GiB：若在 ② 同時勾選 INSTALL_TRIPRISM 與 INSTALL_IMAGE（總計約 80 GB），磁碟可能吃緊，可依需求取消勾選其中一項')
 print('✅ 環境檢查通過，開始安裝')
 try:
     from google.colab import userdata
@@ -403,6 +405,8 @@ USE_DRIVE_CACHE = False  #@param {type:"boolean"}
 INCLUDE_REWRITER = True  #@param {type:"boolean"}
 #@markdown 🖼 加裝生圖（多約 10 GB）：網頁的「圖片」分頁可以文生圖、拿最多 8 張圖做編輯。掛在同一顆 H3 模型上。
 INSTALL_IMAGE = True  #@param {type:"boolean"}
+#@markdown 🎛 加裝第二顆主模型 TriPRISM（多約 20 GB）：可在網頁「主模型」下拉選單切換 PRISM / TriPRISM。
+INSTALL_TRIPRISM = True  #@param {type:"boolean"}
 from huggingface_hub import hf_hub_download
 import shutil, time
 CACHE = None
@@ -413,6 +417,9 @@ if USE_DRIVE_CACHE:
 ASSETS = 'dseditor/minimax-h3-studio-assets'
 files = [  # (repo, 檔案, 放到 models/ 底下的哪裡)
     ('OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM', 'Minimax-h3_Singularity_x_10Eros-Max_PRISM_int8.safetensors', 'diffusion_models'),
+] + ([
+    ('OliviaRossi/Minimax-H3-Sulphur3-10Erosmax-SingularityV2-TriPrism', 'Sulphur3_10ErosMax_SingularityV2_TriPRISM_dmad_pdmd_realism_int8_convrot.safetensors', 'diffusion_models'),
+] if INSTALL_TRIPRISM else []) + [
     ('Momoking/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4', 'qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors', 'text_encoders'),
     ('Comfy-Org/MiniMax-H3', 'vae/minimax_h3_video_vae_int8_convrot.safetensors', 'vae'),
     ('Comfy-Org/MiniMax-H3', 'vae/minimax_h3_audio_vae_fp32.safetensors', 'vae'),
