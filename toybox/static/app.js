@@ -677,9 +677,13 @@ function syncUnetHint() {
   const unetEl = $("#unet");
   if (!hint || !unetEl) return;
   const m = state.config?.unet_models?.find(x => x.id === unetEl.value);
-  const bypass = m?.bypass_loras?.length && state.mode !== "image" && state.mode !== "projects";
-  hint.hidden = !bypass;
-  hint.textContent = bypass ? "（自動略過多餘加速／文戲 LoRA）" : "";
+  const notes = [];
+  if (state.mode !== "image" && state.mode !== "projects") {
+    if (m?.bypass_loras?.length) notes.push("自動略過多餘加速／文戲 LoRA");
+    if (m?.scheduler === "beta57") notes.push("beta57 排程");
+  }
+  hint.hidden = !notes.length;
+  hint.textContent = notes.length ? `（${notes.join("、")}）` : "";
 }
 
 function syncUnetVisibility() {

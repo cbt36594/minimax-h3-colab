@@ -134,14 +134,17 @@ UNET_MODELS = (
         "label": "Minimax-h3_Singularity_x_10Eros-Max_PRISM_int8",
         "short": "PRISM",
         "bypass_loras": (),
+        "scheduler": "simple",
     },
     {
         "id": "Sulphur3_10ErosMax_SingularityV2_TriPRISM_dmad_pdmd_realism_int8_convrot.safetensors",
         "label": "Sulphur3_10ErosMax_SingularityV2_TriPRISM_dmad_pdmd_realism_int8_convrot",
         "short": "TriPRISM",
         # TriPRISM already bakes 8-step Turbo + DMAD + PDMD + RealismSlider into the UNET;
-        # bypass WF.json's permanent drama/turbo LoRAs (53 Pika, 400 MysticXXX, 404 Dasiwa Turbo).
+        # bypass WF.json's permanent drama/turbo LoRAs (53 Pika, 400 MysticXXX, 404 Dasiwa Turbo)
+        # and use built-in BetaSamplingScheduler (alpha=0.5, beta=0.7 = beta57).
         "bypass_loras": ("53", "400", "404"),
+        "scheduler": "beta57",
     },
 )
 UNET_BY_ID = {m["id"]: m for m in UNET_MODELS}
@@ -1264,7 +1267,13 @@ def build_generate(cfg, final_text, chosen, task, req, size, src_job=None):
 
     wf[N_SECONDS]["inputs"]["value"] = float(req["seconds"])
     total, low = cfg["steps"]["fast" if req.get("fast", True) else "normal"]
-    wf[N_SCHED]["inputs"]["steps"], wf[N_SAMPLER]["inputs"]["transition_step"] = int(total), int(low)
+    if UNET_BY_ID[unet].get("scheduler") == "beta57":
+        # ComfyUI built-in BetaSamplingScheduler (alpha=0.5, beta=0.7) is mathematically equivalent to beta57
+        wf[N_SCHED] = {"class_type": "BetaSamplingScheduler", "inputs": {
+            "model": wf[N_SCHED]["inputs"]["model"], "steps": int(total), "alpha": 0.5, "beta": 0.7}}
+    else:
+        wf[N_SCHED]["inputs"]["steps"] = int(total)
+    wf[N_SAMPLER]["inputs"]["transition_step"] = int(low)
     seed = req.get("seed")
     wf[N_SAMPLER]["inputs"]["seed"] = int(seed) if seed not in (None, "", -1) else random.randint(0, 2**48)
 
